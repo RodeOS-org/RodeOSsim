@@ -1,13 +1,15 @@
+
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Components/PoseableMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Materials/MaterialInterface.h"
 #include "RatRigActor.generated.h"
 
-// Publishes a complete component-space pose in one batch,
-// relative to the imported hierarchy.
+// Publishes a complete component-space pose in one batch.
 UCLASS()
 class URatPoseableMeshComponent : public UPoseableMeshComponent
 {
@@ -17,22 +19,21 @@ public:
     bool PublishComponentPose(const TArray<FTransform>& Pose);
 };
 
-// Bone chains that can be driven as a unit (with per-bone step offsets).
 UENUM(BlueprintType)
 enum class ERatChain : uint8
 {
-    Spine   UMETA(DisplayName = "Spine"),
-    Tail    UMETA(DisplayName = "Tail"),
-    LegL    UMETA(DisplayName = "Left Rear Leg"),
-    LegR    UMETA(DisplayName = "Right Rear Leg"),
-    ArmL    UMETA(DisplayName = "Left Front Leg"),
-    ArmR    UMETA(DisplayName = "Right Front Leg")
+    Spine UMETA(DisplayName = "Spine"),
+    Tail UMETA(DisplayName = "Tail"),
+    LegL UMETA(DisplayName = "Left Rear Leg"),
+    LegR UMETA(DisplayName = "Right Rear Leg"),
+    ArmL UMETA(DisplayName = "Left Front Leg"),
+    ArmR UMETA(DisplayName = "Right Front Leg")
 };
 
 UENUM(BlueprintType)
 enum class ERatLegJoint : uint8
 {
-    Hip,    // Hip_L / Hip_R
+    Hip,
     Thigh,
     Shin,
     Foot
@@ -41,13 +42,13 @@ enum class ERatLegJoint : uint8
 UENUM(BlueprintType)
 enum class ERatArmJoint : uint8
 {
-    Clavicle, // Clav_L / Clav_R
-    Shoulder, // Shoulder_L / Shoulder_R
-    Forearm,  // Forearm_L / Forearm_R
-    Hand      // Hand_L / Hand_R
+    Clavicle,
+    Shoulder,
+    Forearm,
+    Hand
 };
 
-// Rigid virtual re-parenting.
+// Virtual re-parenting.
 USTRUCT(BlueprintType)
 struct FRatAttachment
 {
@@ -60,7 +61,7 @@ struct FRatAttachment
     FName NewParent = NAME_None;
 };
 
-// Target rotation for one bone in a streamed pose frame.
+// Target rotation for a streamed pose frame.
 USTRUCT(BlueprintType)
 struct FRatBoneTarget
 {
@@ -79,13 +80,63 @@ struct FRatBoneTarget
     float Roll = 0.f;
 };
 
+// ------------------------------------------------------------
+// AMBER LANDMARK DATA
+// ------------------------------------------------------------
+
+// One anatomical marker attached to one skeletal bone.
+USTRUCT(BlueprintType)
+struct FRatMarkerDefinition
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AMBER")
+    FName MarkerId = NAME_None;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AMBER")
+    FName BoneName = NAME_None;
+
+    // Position and rotation relative to the attached bone.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AMBER")
+    FTransform LocalTransform = FTransform::Identity;
+
+    // Sphere radius in Unreal units (normally centimeters).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AMBER",
+        meta = (ClampMin = "0.1"))
+    float Radius = 1.5f;
+};
+
+// One exported marker sample.
+USTRUCT(BlueprintType)
+struct FRatMarkerSample
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, Category = "AMBER")
+    FName MarkerId = NAME_None;
+
+    UPROPERTY(BlueprintReadOnly, Category = "AMBER")
+    FName BoneName = NAME_None;
+
+    // Transform in Unreal world coordinates.
+    UPROPERTY(BlueprintReadOnly, Category = "AMBER")
+    FTransform WorldTransform = FTransform::Identity;
+
+    // Transform relative to the rat actor.
+    UPROPERTY(BlueprintReadOnly, Category = "AMBER")
+    FTransform ActorRelativeTransform = FTransform::Identity;
+};
+
+// Runtime bone animation state.
 struct FRatBoneMotion
 {
     FQuat Start = FQuat::Identity;
     FQuat Target = FQuat::Identity;
     FQuat Current = FQuat::Identity;
+
     float Elapsed = 0.f;
     float Duration = 0.f;
+
     bool bIndependent = false;
 };
 
@@ -95,17 +146,26 @@ class ARatRigActor : public AActor
     GENERATED_BODY()
 
 public:
+
     ARatRigActor();
 
     virtual void OnConstruction(const FTransform& Transform) override;
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
 
+    // --------------------------------------------------------
+    // RAT MESH
+    // --------------------------------------------------------
+
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Rat")
     UPoseableMeshComponent* RatMesh;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rat")
     USkeletalMesh* RatAsset = nullptr;
+
+    // --------------------------------------------------------
+    // ROTATION AXES
+    // --------------------------------------------------------
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Axes")
     FVector HorizontalAxis = FVector::UpVector;
@@ -116,15 +176,55 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Axes")
     FVector RollAxis = FVector::ForwardVector;
 
+    // --------------------------------------------------------
+    // VIRTUAL ATTACHMENTS
+    // --------------------------------------------------------
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rig")
     TArray<FRatAttachment> Attachments;
 
     UFUNCTION(BlueprintCallable, Category = "Rat|Setup")
     bool RebuildRig();
 
-    // Apply multiple bone targets as one pose update.
+    // --------------------------------------------------------
+    // AMBER MARKERS
+    // --------------------------------------------------------
+
+    // Must contain exactly 33 marker definitions.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AMBER|Markers")
+    TArray<FRatMarkerDefinition> MarkerDefinitions;
+
+    // Assign Engine/BasicShapes/Sphere or another sphere mesh.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AMBER|Markers")
+    UStaticMesh* MarkerSphereMesh = nullptr;
+
+    // Assign a green emissive material in the editor.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AMBER|Markers")
+    UMaterialInterface* MarkerMaterial = nullptr;
+
+    // Generated marker components.
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AMBER|Markers")
+    TArray<TObjectPtr<UStaticMeshComponent>> MarkerComponents;
+
+    UFUNCTION(BlueprintCallable, Category = "AMBER|Markers")
+    bool BuildMarkers();
+
+    UFUNCTION(BlueprintCallable, Category = "AMBER|Markers")
+    void GetMarkerSamples(TArray<FRatMarkerSample>& OutMarkers) const;
+
+    UFUNCTION(BlueprintCallable, Category = "AMBER|Markers")
+    int32 GetMarkerCount() const;
+
+    // --------------------------------------------------------
+    // BATCH POSE
+    // --------------------------------------------------------
+
     UFUNCTION(BlueprintCallable, Category = "Rat|Animation")
     bool ApplyBoneTargets(const TArray<FRatBoneTarget>& Targets);
+
+    // --------------------------------------------------------
+    // INDIVIDUAL BONE ANIMATION
+    // --------------------------------------------------------
 
     UFUNCTION(BlueprintCallable, Category = "Rat|Animation")
     bool AnimateBone(
@@ -136,7 +236,6 @@ public:
         bool Independent = false
     );
 
-    // Direct Pitch / Yaw / Roll rotation in degrees (via FRotator).
     UFUNCTION(BlueprintCallable, Category = "Rat|Animation")
     bool AnimateBoneRotator(
         FName BoneName,
@@ -144,6 +243,10 @@ public:
         float Duration = 0.5f,
         bool Independent = false
     );
+
+    // --------------------------------------------------------
+    // CHAIN ANIMATION
+    // --------------------------------------------------------
 
     UFUNCTION(BlueprintCallable, Category = "Rat|Animation")
     bool AnimateChain(
@@ -157,6 +260,10 @@ public:
         float RollDegrees = 0.f,
         float RollStepDegrees = 0.f
     );
+
+    // --------------------------------------------------------
+    // CONVENIENCE ANIMATION
+    // --------------------------------------------------------
 
     UFUNCTION(BlueprintCallable, Category = "Rat|Animation")
     bool AnimateHead(
@@ -202,7 +309,6 @@ public:
         float Duration = 0.5f
     );
 
-    // Animates rear legs by default, or front legs when bFront is true.
     UFUNCTION(BlueprintCallable, Category = "Rat|Animation")
     bool AnimateLeg(
         bool bLeft,
@@ -240,6 +346,10 @@ public:
         float RollStepDegrees = 0.f
     );
 
+    // --------------------------------------------------------
+    // RESET
+    // --------------------------------------------------------
+
     UFUNCTION(BlueprintCallable, Category = "Rat|Animation")
     bool ResetBone(FName BoneName, float Duration = 0.5f);
 
@@ -250,16 +360,23 @@ public:
     void ResetAll(float Duration = 0.5f);
 
 private:
+
     TArray<FName> Names;
     TArray<int32> Parents;
+
     TArray<FTransform> RestLocal;
     TArray<FTransform> RestComponent;
     TArray<FTransform> WorkingComponent;
+
     TArray<uint8> VisitState;
 
     TMap<int32, FRatBoneMotion> Motions;
     TSet<int32> ReleaseAfterReset;
     TSet<int32> DirectBoneEvents;
+
+    // These arrays stay aligned with MarkerComponents.
+    TArray<FName> BuiltMarkerIds;
+    TArray<FName> BuiltMarkerBones;
 
     bool bRigReady = false;
 

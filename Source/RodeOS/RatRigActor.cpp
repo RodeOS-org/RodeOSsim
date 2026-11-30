@@ -1,20 +1,38 @@
+
 #include "RatRigActor.h"
+
 #include "Components/PoseableMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "ReferenceSkeleton.h"
+#include "UObject/ConstructorHelpers.h"
 
-bool URatPoseableMeshComponent::PublishComponentPose(const TArray<FTransform>& Pose)
+// ============================================================
+// POSEABLE MESH COMPONENT
+// ============================================================
+
+bool URatPoseableMeshComponent::PublishComponentPose(
+    const TArray<FTransform>& Pose)
 {
-    const USkeletalMesh* Asset = Cast<USkeletalMesh>(GetSkinnedAsset());
-    if (!Asset) return false;
+    const USkeletalMesh* Asset =
+        Cast<USkeletalMesh>(GetSkinnedAsset());
+
+    if (!Asset)
+    {
+        return false;
+    }
 
     const FReferenceSkeleton& Ref = Asset->GetRefSkeleton();
 
-    if (Pose.Num() != Ref.GetNum() || BoneSpaceTransforms.Num() != Pose.Num())
+    if (Pose.Num() != Ref.GetNum() ||
+        BoneSpaceTransforms.Num() != Pose.Num())
     {
         UE_LOG(LogTemp, Warning,
             TEXT("Rat: pose size mismatch: solved=%d, reference=%d, mesh=%d"),
-            Pose.Num(), Ref.GetNum(), BoneSpaceTransforms.Num());
+            Pose.Num(),
+            Ref.GetNum(),
+            BoneSpaceTransforms.Num());
+
         return false;
     }
 
@@ -22,7 +40,8 @@ bool URatPoseableMeshComponent::PublishComponentPose(const TArray<FTransform>& P
     {
         const int32 P = Ref.GetParentIndex(I);
 
-        BoneSpaceTransforms[I] = P == INDEX_NONE
+        BoneSpaceTransforms[I] =
+            P == INDEX_NONE
             ? Pose[I]
             : Pose[I].GetRelativeTransform(Pose[P]);
 
@@ -36,16 +55,38 @@ bool URatPoseableMeshComponent::PublishComponentPose(const TArray<FTransform>& P
     return true;
 }
 
+// ============================================================
+// CONSTRUCTOR
+// ============================================================
+
 ARatRigActor::ARatRigActor()
 {
     PrimaryActorTick.bCanEverTick = true;
 
-    RatMesh = CreateDefaultSubobject<URatPoseableMeshComponent>(TEXT("RatMesh"));
+    RatMesh =
+        CreateDefaultSubobject<URatPoseableMeshComponent>(
+            TEXT("RatMesh")
+        );
+
     SetRootComponent(RatMesh);
 
-    RatMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    RatMesh->SetCollisionEnabled(
+        ECollisionEnabled::NoCollision
+    );
 
-    const TCHAR* Defaults[] = {
+    // Default marker sphere.
+    static ConstructorHelpers::FObjectFinder<UStaticMesh>
+        SphereAsset(
+            TEXT("/Engine/BasicShapes/Sphere.Sphere")
+        );
+
+    if (SphereAsset.Succeeded())
+    {
+        MarkerSphereMesh = SphereAsset.Object;
+    }
+
+    const TCHAR* Defaults[] =
+    {
         TEXT("Hip_L"),
         TEXT("Hip_R"),
         TEXT("Tail")
@@ -56,20 +97,28 @@ ARatRigActor::ARatRigActor()
         FRatAttachment A;
         A.Bone = FName(B);
         A.NewParent = TEXT("Hip");
+
         Attachments.Add(A);
     }
 }
 
-void ARatRigActor::OnConstruction(const FTransform& Transform)
+// ============================================================
+// LIFECYCLE
+// ============================================================
+
+void ARatRigActor::OnConstruction(
+    const FTransform& Transform)
 {
     Super::OnConstruction(Transform);
+
     RebuildRig();
 }
 
 void ARatRigActor::BeginPlay()
 {
-    RebuildRig();
     Super::BeginPlay();
+
+    RebuildRig();
 }
 
 void ARatRigActor::Tick(float DeltaSeconds)
@@ -81,6 +130,10 @@ void ARatRigActor::Tick(float DeltaSeconds)
         EvaluatePose(DeltaSeconds);
     }
 }
+
+// ============================================================
+// CHAIN DEFINITIONS
+// ============================================================
 
 TArray<FName> ARatRigActor::GetChainBones(ERatChain Chain)
 {
@@ -138,6 +191,10 @@ TArray<FName> ARatRigActor::GetChainBones(ERatChain Chain)
     return Out;
 }
 
+// ============================================================
+// BUILD RIG
+// ============================================================
+
 bool ARatRigActor::RebuildRig()
 {
     bRigReady = false;
@@ -155,13 +212,16 @@ bool ARatRigActor::RebuildRig()
 
     if (!Asset)
     {
-        Asset = Cast<USkeletalMesh>(RatMesh->GetSkinnedAsset());
+        Asset = Cast<USkeletalMesh>(
+            RatMesh->GetSkinnedAsset()
+        );
     }
 
     if (!Asset)
     {
         UE_LOG(LogTemp, Warning,
             TEXT("Rat: assign Rat Asset or Rat Mesh's Skeletal Mesh."));
+
         return false;
     }
 
@@ -172,10 +232,15 @@ bool ARatRigActor::RebuildRig()
         RatMesh->SetSkinnedAssetAndUpdate(Asset, true);
     }
 
-    const FReferenceSkeleton& Ref = RatAsset->GetRefSkeleton();
+    const FReferenceSkeleton& Ref =
+        RatAsset->GetRefSkeleton();
+
     const int32 Count = Ref.GetNum();
 
-    if (Count == 0) return false;
+    if (Count == 0)
+    {
+        return false;
+    }
 
     RestLocal = Ref.GetRefBonePose();
 
@@ -191,17 +256,23 @@ bool ARatRigActor::RebuildRig()
         Names[I] = Ref.GetBoneName(I);
         Parents[I] = Ref.GetParentIndex(I);
 
-        RestComponent[I] = Parents[I] == INDEX_NONE
+        RestComponent[I] =
+            Parents[I] == INDEX_NONE
             ? RestLocal[I]
             : RestLocal[I] * RestComponent[Parents[I]];
     }
 
+    // Apply virtual attachments.
     for (const FRatAttachment& A : Attachments)
     {
-        const int32 Bone = Names.IndexOfByKey(A.Bone);
-        const int32 NewParent = Names.IndexOfByKey(A.NewParent);
+        const int32 Bone =
+            Names.IndexOfByKey(A.Bone);
 
-        if (Bone == INDEX_NONE || NewParent == INDEX_NONE)
+        const int32 NewParent =
+            Names.IndexOfByKey(A.NewParent);
+
+        if (Bone == INDEX_NONE ||
+            NewParent == INDEX_NONE)
         {
             UE_LOG(LogTemp, Warning,
                 TEXT("Rat: attachment skipped (%s -> %s): bone not found"),
@@ -213,7 +284,9 @@ bool ARatRigActor::RebuildRig()
 
         bool bCycle = false;
 
-        for (int32 P = NewParent; P != INDEX_NONE; P = Parents[P])
+        for (int32 P = NewParent;
+             P != INDEX_NONE;
+             P = Parents[P])
         {
             if (P == Bone)
             {
@@ -235,7 +308,9 @@ bool ARatRigActor::RebuildRig()
         Parents[Bone] = NewParent;
 
         RestLocal[Bone] =
-            RestComponent[Bone].GetRelativeTransform(RestComponent[NewParent]);
+            RestComponent[Bone].GetRelativeTransform(
+                RestComponent[NewParent]
+            );
 
         UE_LOG(LogTemp, Log,
             TEXT("Rat: %s follows %s"),
@@ -247,14 +322,234 @@ bool ARatRigActor::RebuildRig()
 
     EvaluatePose(0.f);
 
+    // Build the AMBER marker layer after the rig is ready.
+    BuildMarkers();
+
     return true;
 }
 
-// ------------------------------------------------------------
-// Batch pose update
-// ------------------------------------------------------------
+// ============================================================
+// AMBER MARKERS: BUILD
+// ============================================================
 
-bool ARatRigActor::ApplyBoneTargets(const TArray<FRatBoneTarget>& Targets)
+bool ARatRigActor::BuildMarkers()
+{
+    // Remove previous generated marker components.
+    for (UStaticMeshComponent* Marker : MarkerComponents)
+    {
+        if (IsValid(Marker))
+        {
+            Marker->DestroyComponent();
+        }
+    }
+
+    MarkerComponents.Empty();
+    BuiltMarkerIds.Empty();
+    BuiltMarkerBones.Empty();
+
+    if (!RatMesh || !MarkerSphereMesh)
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("AMBER: RatMesh or MarkerSphereMesh is missing."));
+
+        return false;
+    }
+
+    if (MarkerDefinitions.Num() != 33)
+    {
+        UE_LOG(LogTemp, Error,
+            TEXT("AMBER: Expected exactly 33 definitions; found %d."),
+            MarkerDefinitions.Num());
+
+        return false;
+    }
+
+    bool bSuccess = true;
+
+    TSet<FName> UsedIds;
+
+    for (const FRatMarkerDefinition& Definition :
+         MarkerDefinitions)
+    {
+        if (Definition.MarkerId.IsNone())
+        {
+            UE_LOG(LogTemp, Error,
+                TEXT("AMBER: Marker has an empty ID."));
+
+            bSuccess = false;
+            continue;
+        }
+
+        if (UsedIds.Contains(Definition.MarkerId))
+        {
+            UE_LOG(LogTemp, Error,
+                TEXT("AMBER: Duplicate marker ID: %s"),
+                *Definition.MarkerId.ToString());
+
+            bSuccess = false;
+            continue;
+        }
+
+        UsedIds.Add(Definition.MarkerId);
+
+        if (Definition.BoneName.IsNone())
+        {
+            UE_LOG(LogTemp, Error,
+                TEXT("AMBER: Marker %s has no bone assignment."),
+                *Definition.MarkerId.ToString());
+
+            bSuccess = false;
+            continue;
+        }
+
+        const int32 BoneIndex =
+            RatMesh->GetBoneIndex(Definition.BoneName);
+
+        if (BoneIndex == INDEX_NONE)
+        {
+            UE_LOG(LogTemp, Error,
+                TEXT("AMBER: Bone %s not found for marker %s."),
+                *Definition.BoneName.ToString(),
+                *Definition.MarkerId.ToString());
+
+            bSuccess = false;
+            continue;
+        }
+
+        if (Definition.Radius <= 0.f)
+        {
+            UE_LOG(LogTemp, Error,
+                TEXT("AMBER: Invalid radius for marker %s."),
+                *Definition.MarkerId.ToString());
+
+            bSuccess = false;
+            continue;
+        }
+
+        UStaticMeshComponent* Marker =
+            NewObject<UStaticMeshComponent>(
+                this,
+                NAME_None,
+                RF_Transient
+            );
+
+        if (!Marker)
+        {
+            bSuccess = false;
+            continue;
+        }
+
+        Marker->SetStaticMesh(MarkerSphereMesh);
+
+        if (MarkerMaterial)
+        {
+            Marker->SetMaterial(0, MarkerMaterial);
+        }
+        else
+        {
+            UE_LOG(LogTemp, Warning,
+                TEXT("AMBER: MarkerMaterial is not assigned. "
+                     "Assign a green material to display green markers."));
+        }
+
+        Marker->SetCollisionEnabled(
+            ECollisionEnabled::NoCollision
+        );
+
+        Marker->SetGenerateOverlapEvents(false);
+        Marker->SetMobility(EComponentMobility::Movable);
+
+        // Attach the sphere to the actual skeletal bone.
+        Marker->SetupAttachment(
+            RatMesh,
+            Definition.BoneName
+        );
+
+        Marker->SetRelativeTransform(
+            Definition.LocalTransform
+        );
+
+        // Unreal's basic sphere has an approximate 50-unit radius.
+        const float Scale =
+            Definition.Radius / 50.f;
+
+        Marker->SetRelativeScale3D(
+            FVector(Scale)
+        );
+
+        AddInstanceComponent(Marker);
+        Marker->RegisterComponent();
+
+        MarkerComponents.Add(Marker);
+        BuiltMarkerIds.Add(Definition.MarkerId);
+        BuiltMarkerBones.Add(Definition.BoneName);
+    }
+
+    const bool bComplete =
+        bSuccess &&
+        MarkerComponents.Num() == 33 &&
+        BuiltMarkerIds.Num() == 33 &&
+        BuiltMarkerBones.Num() == 33;
+
+    UE_LOG(LogTemp, Log,
+        TEXT("AMBER: Created %d of 33 markers. Complete=%s"),
+        MarkerComponents.Num(),
+        bComplete ? TEXT("true") : TEXT("false"));
+
+    return bComplete;
+}
+
+// ============================================================
+// AMBER MARKERS: EXPORT
+// ============================================================
+
+void ARatRigActor::GetMarkerSamples(
+    TArray<FRatMarkerSample>& OutMarkers) const
+{
+    OutMarkers.Empty();
+
+    const int32 Count = MarkerComponents.Num();
+
+    for (int32 I = 0; I < Count; ++I)
+    {
+        const UStaticMeshComponent* Marker =
+            MarkerComponents[I];
+
+        if (!IsValid(Marker) ||
+            !BuiltMarkerIds.IsValidIndex(I) ||
+            !BuiltMarkerBones.IsValidIndex(I))
+        {
+            continue;
+        }
+
+        FRatMarkerSample Sample;
+
+        Sample.MarkerId = BuiltMarkerIds[I];
+        Sample.BoneName = BuiltMarkerBones[I];
+
+        Sample.WorldTransform =
+            Marker->GetComponentTransform();
+
+        Sample.ActorRelativeTransform =
+            Sample.WorldTransform.GetRelativeTransform(
+                GetActorTransform()
+            );
+
+        OutMarkers.Add(Sample);
+    }
+}
+
+int32 ARatRigActor::GetMarkerCount() const
+{
+    return MarkerComponents.Num();
+}
+
+// ============================================================
+// BATCH POSE UPDATE
+// ============================================================
+
+bool ARatRigActor::ApplyBoneTargets(
+    const TArray<FRatBoneTarget>& Targets)
 {
     if (!bRigReady && !RebuildRig())
     {
@@ -265,7 +560,8 @@ bool ARatRigActor::ApplyBoneTargets(const TArray<FRatBoneTarget>& Targets)
 
     for (const FRatBoneTarget& Target : Targets)
     {
-        const int32 Index = Names.IndexOfByKey(Target.BoneName);
+        const int32 Index =
+            Names.IndexOfByKey(Target.BoneName);
 
         if (Index == INDEX_NONE)
         {
@@ -283,7 +579,8 @@ bool ARatRigActor::ApplyBoneTargets(const TArray<FRatBoneTarget>& Targets)
             Target.Roll
         );
 
-        const FQuat JointLocal = ToJointLocal(Index, Offset);
+        const FQuat JointLocal =
+            ToJointLocal(Index, Offset);
 
         SetMotion(Index, JointLocal, 0.f, false);
     }
@@ -293,53 +590,82 @@ bool ARatRigActor::ApplyBoneTargets(const TArray<FRatBoneTarget>& Targets)
     return bSuccess;
 }
 
-// ------------------------------------------------------------
-// Rotation helpers
-// ------------------------------------------------------------
+// ============================================================
+// ROTATION HELPERS
+// ============================================================
 
-FQuat ARatRigActor::MakeOffset(float Horizontal, float Vertical, float Roll) const
+FQuat ARatRigActor::MakeOffset(
+    float Horizontal,
+    float Vertical,
+    float Roll) const
 {
     FVector H = HorizontalAxis.GetSafeNormal();
     FVector V = VerticalAxis.GetSafeNormal();
     FVector R = RollAxis.GetSafeNormal();
 
-    if (H.IsNearlyZero()) H = FVector::UpVector;
-    if (V.IsNearlyZero()) V = FVector::RightVector;
-    if (R.IsNearlyZero()) R = FVector::ForwardVector;
+    if (H.IsNearlyZero())
+        H = FVector::UpVector;
+
+    if (V.IsNearlyZero())
+        V = FVector::RightVector;
+
+    if (R.IsNearlyZero())
+        R = FVector::ForwardVector;
 
     return (
-        FQuat(V, FMath::DegreesToRadians(static_cast<double>(Vertical))) *
-        FQuat(H, FMath::DegreesToRadians(static_cast<double>(Horizontal))) *
-        FQuat(R, FMath::DegreesToRadians(static_cast<double>(Roll)))
+        FQuat(V, FMath::DegreesToRadians(
+            static_cast<double>(Vertical))) *
+
+        FQuat(H, FMath::DegreesToRadians(
+            static_cast<double>(Horizontal))) *
+
+        FQuat(R, FMath::DegreesToRadians(
+            static_cast<double>(Roll)))
     ).GetNormalized();
 }
 
-FQuat ARatRigActor::ToJointLocal(int32 Index, const FQuat& ComponentOffset) const
+FQuat ARatRigActor::ToJointLocal(
+    int32 Index,
+    const FQuat& ComponentOffset) const
 {
-    const FQuat R = RestComponent[Index].GetRotation();
+    const FQuat R =
+        RestComponent[Index].GetRotation();
 
     return (
-        R.Inverse() * ComponentOffset * R
+        R.Inverse() *
+        ComponentOffset *
+        R
     ).GetNormalized();
 }
 
-void ARatRigActor::SetMotion(int32 Index, FQuat Target, float Duration, bool Independent)
+void ARatRigActor::SetMotion(
+    int32 Index,
+    FQuat Target,
+    float Duration,
+    bool Independent)
 {
     ReleaseAfterReset.Remove(Index);
 
-    const FQuat ComponentQ = WorkingComponent[Index].GetRotation();
+    const FQuat ComponentQ =
+        WorkingComponent[Index].GetRotation();
 
     const int32 Parent = Parents[Index];
 
-    const FQuat ParentQ = Parent == INDEX_NONE
+    const FQuat ParentQ =
+        Parent == INDEX_NONE
         ? FQuat::Identity
         : WorkingComponent[Parent].GetRotation();
 
-    FRatBoneMotion& M = Motions.FindOrAdd(Index);
+    FRatBoneMotion& M =
+        Motions.FindOrAdd(Index);
 
     M.Start = Independent
-        ? ComponentQ * RestComponent[Index].GetRotation().Inverse()
-        : RestLocal[Index].GetRotation().Inverse() * ParentQ.Inverse() * ComponentQ;
+        ? ComponentQ *
+          RestComponent[Index].GetRotation().Inverse()
+
+        : RestLocal[Index].GetRotation().Inverse() *
+          ParentQ.Inverse() *
+          ComponentQ;
 
     M.Start.Normalize();
 
@@ -350,9 +676,9 @@ void ARatRigActor::SetMotion(int32 Index, FQuat Target, float Duration, bool Ind
     M.bIndependent = Independent;
 }
 
-// ------------------------------------------------------------
-// Individual bone animation
-// ------------------------------------------------------------
+// ============================================================
+// INDIVIDUAL BONE ANIMATION
+// ============================================================
 
 bool ARatRigActor::AnimateBone(
     FName BoneName,
@@ -362,9 +688,11 @@ bool ARatRigActor::AnimateBone(
     float Duration,
     bool Independent)
 {
-    if (!bRigReady && !RebuildRig()) return false;
+    if (!bRigReady && !RebuildRig())
+        return false;
 
-    const int32 I = Names.IndexOfByKey(BoneName);
+    const int32 I =
+        Names.IndexOfByKey(BoneName);
 
     if (I == INDEX_NONE)
     {
@@ -401,9 +729,11 @@ bool ARatRigActor::AnimateBoneRotator(
     float Duration,
     bool Independent)
 {
-    if (!bRigReady && !RebuildRig()) return false;
+    if (!bRigReady && !RebuildRig())
+        return false;
 
-    const int32 I = Names.IndexOfByKey(BoneName);
+    const int32 I =
+        Names.IndexOfByKey(BoneName);
 
     if (I == INDEX_NONE)
     {
@@ -414,12 +744,19 @@ bool ARatRigActor::AnimateBoneRotator(
         return false;
     }
 
-    FQuat Target = RotationDegrees.Quaternion().GetNormalized();
+    FQuat Target =
+        RotationDegrees.Quaternion().GetNormalized();
 
     if (Independent)
     {
-        const FQuat RestQ = RestComponent[I].GetRotation();
-        Target = (RestQ * Target * RestQ.Inverse()).GetNormalized();
+        const FQuat RestQ =
+            RestComponent[I].GetRotation();
+
+        Target = (
+            RestQ *
+            Target *
+            RestQ.Inverse()
+        ).GetNormalized();
     }
 
     DirectBoneEvents.Add(I);
@@ -431,9 +768,9 @@ bool ARatRigActor::AnimateBoneRotator(
     return true;
 }
 
-// ------------------------------------------------------------
-// Chain animation
-// ------------------------------------------------------------
+// ============================================================
+// CHAIN ANIMATION
+// ============================================================
 
 bool ARatRigActor::AnimateChain(
     ERatChain Chain,
@@ -446,9 +783,11 @@ bool ARatRigActor::AnimateChain(
     float RollDegrees,
     float RollStepDegrees)
 {
-    if (!bRigReady && !RebuildRig()) return false;
+    if (!bRigReady && !RebuildRig())
+        return false;
 
-    const TArray<FName> Bones = GetChainBones(Chain);
+    const TArray<FName> Bones =
+        GetChainBones(Chain);
 
     int32 StartIdx = 0;
 
@@ -480,19 +819,32 @@ bool ARatRigActor::AnimateChain(
 
     for (int32 K = StartIdx; K < Bones.Num(); ++K)
     {
-        const int32 I = Names.IndexOfByKey(Bones[K]);
+        const int32 I =
+            Names.IndexOfByKey(Bones[K]);
 
-        if (DirectBoneEvents.Contains(I)) continue;
+        if (DirectBoneEvents.Contains(I))
+            continue;
 
-        const float Step = static_cast<float>(K - StartIdx);
+        const float Step =
+            static_cast<float>(K - StartIdx);
 
         const FQuat Offset = MakeOffset(
-            HorizontalDegrees + Step * HorizontalStepDegrees,
-            VerticalDegrees + Step * VerticalStepDegrees,
-            RollDegrees + Step * RollStepDegrees
+            HorizontalDegrees +
+                Step * HorizontalStepDegrees,
+
+            VerticalDegrees +
+                Step * VerticalStepDegrees,
+
+            RollDegrees +
+                Step * RollStepDegrees
         );
 
-        SetMotion(I, ToJointLocal(I, Offset), Duration, false);
+        SetMotion(
+            I,
+            ToJointLocal(I, Offset),
+            Duration,
+            false
+        );
     }
 
     EvaluatePose(0.f);
@@ -500,23 +852,32 @@ bool ARatRigActor::AnimateChain(
     return true;
 }
 
-// ------------------------------------------------------------
-// Convenience animation functions
-// ------------------------------------------------------------
+// ============================================================
+// CONVENIENCE ANIMATION
+// ============================================================
 
-bool ARatRigActor::AnimateHead(float H, float V, float Roll, float Duration)
+bool ARatRigActor::AnimateHead(
+    float H, float V, float Roll, float Duration)
 {
-    return AnimateBone(TEXT("Head"), H, V, Roll, Duration, false);
+    return AnimateBone(
+        TEXT("Head"), H, V, Roll, Duration, false
+    );
 }
 
-bool ARatRigActor::AnimateNeck(float H, float V, float Roll, float Duration)
+bool ARatRigActor::AnimateNeck(
+    float H, float V, float Roll, float Duration)
 {
-    return AnimateBone(TEXT("Neck"), H, V, Roll, Duration, false);
+    return AnimateBone(
+        TEXT("Neck"), H, V, Roll, Duration, false
+    );
 }
 
-bool ARatRigActor::AnimateHips(float H, float V, float Roll, float Duration)
+bool ARatRigActor::AnimateHips(
+    float H, float V, float Roll, float Duration)
 {
-    return AnimateBone(TEXT("Hip"), H, V, Roll, Duration, false);
+    return AnimateBone(
+        TEXT("Hip"), H, V, Roll, Duration, false
+    );
 }
 
 bool ARatRigActor::AnimateLegJoint(
@@ -532,23 +893,29 @@ bool ARatRigActor::AnimateLegJoint(
     switch (Joint)
     {
     case ERatLegJoint::Hip:
-        BoneName = bLeft ? TEXT("Hip_L") : TEXT("Hip_R");
+        BoneName = bLeft
+            ? TEXT("Hip_L") : TEXT("Hip_R");
         break;
 
     case ERatLegJoint::Thigh:
-        BoneName = bLeft ? TEXT("Thigh_L") : TEXT("Thigh_R");
+        BoneName = bLeft
+            ? TEXT("Thigh_L") : TEXT("Thigh_R");
         break;
 
     case ERatLegJoint::Shin:
-        BoneName = bLeft ? TEXT("Shin_L") : TEXT("Shin_R");
+        BoneName = bLeft
+            ? TEXT("Shin_L") : TEXT("Shin_R");
         break;
 
     case ERatLegJoint::Foot:
-        BoneName = bLeft ? TEXT("Foot_L") : TEXT("Foot_R");
+        BoneName = bLeft
+            ? TEXT("Foot_L") : TEXT("Foot_R");
         break;
     }
 
-    return AnimateBone(BoneName, H, V, Roll, Duration, false);
+    return AnimateBone(
+        BoneName, H, V, Roll, Duration, false
+    );
 }
 
 bool ARatRigActor::AnimateArmJoint(
@@ -564,23 +931,29 @@ bool ARatRigActor::AnimateArmJoint(
     switch (Joint)
     {
     case ERatArmJoint::Clavicle:
-        BoneName = bLeft ? TEXT("Clav_L") : TEXT("Clav_R");
+        BoneName = bLeft
+            ? TEXT("Clav_L") : TEXT("Clav_R");
         break;
 
     case ERatArmJoint::Shoulder:
-        BoneName = bLeft ? TEXT("Shoulder_L") : TEXT("Shoulder_R");
+        BoneName = bLeft
+            ? TEXT("Shoulder_L") : TEXT("Shoulder_R");
         break;
 
     case ERatArmJoint::Forearm:
-        BoneName = bLeft ? TEXT("Forearm_L") : TEXT("Forearm_R");
+        BoneName = bLeft
+            ? TEXT("Forearm_L") : TEXT("Forearm_R");
         break;
 
     case ERatArmJoint::Hand:
-        BoneName = bLeft ? TEXT("Hand_L") : TEXT("Hand_R");
+        BoneName = bLeft
+            ? TEXT("Hand_L") : TEXT("Hand_R");
         break;
     }
 
-    return AnimateBone(BoneName, H, V, Roll, Duration, false);
+    return AnimateBone(
+        BoneName, H, V, Roll, Duration, false
+    );
 }
 
 bool ARatRigActor::AnimateLeg(
@@ -599,8 +972,12 @@ bool ARatRigActor::AnimateLeg(
         : (bLeft ? ERatChain::LegL : ERatChain::LegR);
 
     const FName StartBone = bFront
-        ? (bLeft ? FName(TEXT("Shoulder_L")) : FName(TEXT("Shoulder_R")))
-        : (bLeft ? FName(TEXT("Thigh_L")) : FName(TEXT("Thigh_R")));
+        ? (bLeft
+            ? FName(TEXT("Shoulder_L"))
+            : FName(TEXT("Shoulder_R")))
+        : (bLeft
+            ? FName(TEXT("Thigh_L"))
+            : FName(TEXT("Thigh_R")));
 
     return AnimateChain(
         Chain,
@@ -627,7 +1004,9 @@ bool ARatRigActor::AnimateArm(
 {
     return AnimateChain(
         bLeft ? ERatChain::ArmL : ERatChain::ArmR,
-        bLeft ? FName(TEXT("Shoulder_L")) : FName(TEXT("Shoulder_R")),
+        bLeft
+            ? FName(TEXT("Shoulder_L"))
+            : FName(TEXT("Shoulder_R")),
         H,
         V,
         HStep,
@@ -661,17 +1040,22 @@ bool ARatRigActor::AnimateTail(
     );
 }
 
-// ------------------------------------------------------------
-// Reset functions
-// ------------------------------------------------------------
+// ============================================================
+// RESET
+// ============================================================
 
-bool ARatRigActor::ResetBone(FName BoneName, float Duration)
+bool ARatRigActor::ResetBone(
+    FName BoneName,
+    float Duration)
 {
-    if (!bRigReady) return false;
+    if (!bRigReady)
+        return false;
 
-    const int32 I = Names.IndexOfByKey(BoneName);
+    const int32 I =
+        Names.IndexOfByKey(BoneName);
 
-    if (I == INDEX_NONE) return false;
+    if (I == INDEX_NONE)
+        return false;
 
     SetMotion(I, FQuat::Identity, Duration, false);
 
@@ -683,17 +1067,25 @@ bool ARatRigActor::ResetBone(FName BoneName, float Duration)
     return true;
 }
 
-bool ARatRigActor::ResetChain(ERatChain Chain, float Duration)
+bool ARatRigActor::ResetChain(
+    ERatChain Chain,
+    float Duration)
 {
-    if (!bRigReady) return false;
+    if (!bRigReady)
+        return false;
 
     bool bAny = false;
 
     for (const FName& B : GetChainBones(Chain))
     {
-        const int32 I = Names.IndexOfByKey(B);
+        const int32 I =
+            Names.IndexOfByKey(B);
 
-        if (I == INDEX_NONE || !Motions.Contains(I)) continue;
+        if (I == INDEX_NONE ||
+            !Motions.Contains(I))
+        {
+            continue;
+        }
 
         SetMotion(I, FQuat::Identity, Duration, false);
 
@@ -710,7 +1102,8 @@ bool ARatRigActor::ResetChain(ERatChain Chain, float Duration)
 
 void ARatRigActor::ResetAll(float Duration)
 {
-    if (!bRigReady) return;
+    if (!bRigReady)
+        return;
 
     TArray<int32> Keys;
     Motions.GetKeys(Keys);
@@ -726,13 +1119,14 @@ void ARatRigActor::ResetAll(float Duration)
     EvaluatePose(0.f);
 }
 
-// ------------------------------------------------------------
-// Pose solver
-// ------------------------------------------------------------
+// ============================================================
+// POSE SOLVER
+// ============================================================
 
 void ARatRigActor::SolveBone(int32 Index)
 {
-    if (VisitState[Index] == 2) return;
+    if (VisitState[Index] == 2)
+        return;
 
     check(VisitState[Index] != 1);
 
@@ -747,23 +1141,31 @@ void ARatRigActor::SolveBone(int32 Index)
 
     FTransform Local = RestLocal[Index];
 
-    const FRatBoneMotion* M = Motions.Find(Index);
+    const FRatBoneMotion* M =
+        Motions.Find(Index);
 
     if (M && !M->bIndependent)
     {
         Local.SetRotation(
-            (Local.GetRotation() * M->Current).GetNormalized()
+            (
+                Local.GetRotation() *
+                M->Current
+            ).GetNormalized()
         );
     }
 
-    WorkingComponent[Index] = Parent == INDEX_NONE
+    WorkingComponent[Index] =
+        Parent == INDEX_NONE
         ? Local
         : Local * WorkingComponent[Parent];
 
     if (M && M->bIndependent)
     {
         WorkingComponent[Index].SetRotation(
-            (M->Current * RestComponent[Index].GetRotation()).GetNormalized()
+            (
+                M->Current *
+                RestComponent[Index].GetRotation()
+            ).GetNormalized()
         );
     }
 
@@ -778,11 +1180,17 @@ void ARatRigActor::EvaluatePose(float DeltaSeconds)
 
         M.Elapsed += FMath::Max(0.f, DeltaSeconds);
 
-        const float T = M.Duration <= KINDA_SMALL_NUMBER
+        const float T =
+            M.Duration <= KINDA_SMALL_NUMBER
             ? 1.f
-            : FMath::Clamp(M.Elapsed / M.Duration, 0.f, 1.f);
+            : FMath::Clamp(
+                M.Elapsed / M.Duration,
+                0.f,
+                1.f
+            );
 
-        const float Smooth = T * T * (3.f - 2.f * T);
+        const float Smooth =
+            T * T * (3.f - 2.f * T);
 
         M.Current = FQuat::Slerp(
             M.Start,
@@ -806,12 +1214,17 @@ void ARatRigActor::EvaluatePose(float DeltaSeconds)
 
     if (PoseMesh)
     {
-        PoseMesh->PublishComponentPose(WorkingComponent);
+        PoseMesh->PublishComponentPose(
+            WorkingComponent
+        );
     }
 
-    for (auto It = ReleaseAfterReset.CreateIterator(); It; ++It)
+    for (auto It = ReleaseAfterReset.CreateIterator();
+         It;
+         ++It)
     {
-        const FRatBoneMotion* M = Motions.Find(*It);
+        const FRatBoneMotion* M =
+            Motions.Find(*It);
 
         if (!M || M->Elapsed >= M->Duration)
         {
