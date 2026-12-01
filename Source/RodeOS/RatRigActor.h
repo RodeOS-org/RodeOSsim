@@ -1,12 +1,9 @@
-
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Components/PoseableMeshComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
-#include "Materials/MaterialInterface.h"
 #include "RatRigActor.generated.h"
 
 // Publishes a complete component-space pose in one batch.
@@ -80,53 +77,6 @@ struct FRatBoneTarget
     float Roll = 0.f;
 };
 
-// ------------------------------------------------------------
-// AMBER LANDMARK DATA
-// ------------------------------------------------------------
-
-// One anatomical marker attached to one skeletal bone.
-USTRUCT(BlueprintType)
-struct FRatMarkerDefinition
-{
-    GENERATED_BODY()
-
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AMBER")
-    FName MarkerId = NAME_None;
-
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AMBER")
-    FName BoneName = NAME_None;
-
-    // Position and rotation relative to the attached bone.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AMBER")
-    FTransform LocalTransform = FTransform::Identity;
-
-    // Sphere radius in Unreal units (normally centimeters).
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AMBER",
-        meta = (ClampMin = "0.1"))
-    float Radius = 1.5f;
-};
-
-// One exported marker sample.
-USTRUCT(BlueprintType)
-struct FRatMarkerSample
-{
-    GENERATED_BODY()
-
-    UPROPERTY(BlueprintReadOnly, Category = "AMBER")
-    FName MarkerId = NAME_None;
-
-    UPROPERTY(BlueprintReadOnly, Category = "AMBER")
-    FName BoneName = NAME_None;
-
-    // Transform in Unreal world coordinates.
-    UPROPERTY(BlueprintReadOnly, Category = "AMBER")
-    FTransform WorldTransform = FTransform::Identity;
-
-    // Transform relative to the rat actor.
-    UPROPERTY(BlueprintReadOnly, Category = "AMBER")
-    FTransform ActorRelativeTransform = FTransform::Identity;
-};
-
 // Runtime bone animation state.
 struct FRatBoneMotion
 {
@@ -154,7 +104,7 @@ public:
     virtual void Tick(float DeltaSeconds) override;
 
     // --------------------------------------------------------
-    // RAT MESH
+    // RAT MESH & EXPOSED BONE NAMES
     // --------------------------------------------------------
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Rat")
@@ -162,6 +112,16 @@ public:
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rat")
     USkeletalMesh* RatAsset = nullptr;
+
+    // Populated automatically from the skeletal/posable mesh.
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Rat|Bones")
+    TArray<FName> BoneNames;
+
+    UFUNCTION(BlueprintCallable, Category = "Rat|Bones")
+    const TArray<FName>& GetBoneNames() const { return BoneNames; }
+
+    UFUNCTION(BlueprintCallable, Category = "Rat|Bones")
+    bool HasBone(FName BoneName) const;
 
     // --------------------------------------------------------
     // ROTATION AXES
@@ -185,35 +145,6 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Rat|Setup")
     bool RebuildRig();
-
-    // --------------------------------------------------------
-    // AMBER MARKERS
-    // --------------------------------------------------------
-
-    // Must contain exactly 33 marker definitions.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AMBER|Markers")
-    TArray<FRatMarkerDefinition> MarkerDefinitions;
-
-    // Assign Engine/BasicShapes/Sphere or another sphere mesh.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AMBER|Markers")
-    UStaticMesh* MarkerSphereMesh = nullptr;
-
-    // Assign a green emissive material in the editor.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AMBER|Markers")
-    UMaterialInterface* MarkerMaterial = nullptr;
-
-    // Generated marker components.
-    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AMBER|Markers")
-    TArray<TObjectPtr<UStaticMeshComponent>> MarkerComponents;
-
-    UFUNCTION(BlueprintCallable, Category = "AMBER|Markers")
-    bool BuildMarkers();
-
-    UFUNCTION(BlueprintCallable, Category = "AMBER|Markers")
-    void GetMarkerSamples(TArray<FRatMarkerSample>& OutMarkers) const;
-
-    UFUNCTION(BlueprintCallable, Category = "AMBER|Markers")
-    int32 GetMarkerCount() const;
 
     // --------------------------------------------------------
     // BATCH POSE
@@ -373,10 +304,6 @@ private:
     TMap<int32, FRatBoneMotion> Motions;
     TSet<int32> ReleaseAfterReset;
     TSet<int32> DirectBoneEvents;
-
-    // These arrays stay aligned with MarkerComponents.
-    TArray<FName> BuiltMarkerIds;
-    TArray<FName> BuiltMarkerBones;
 
     bool bRigReady = false;
 

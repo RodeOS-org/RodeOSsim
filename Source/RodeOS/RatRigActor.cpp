@@ -1,11 +1,8 @@
-
 #include "RatRigActor.h"
 
 #include "Components/PoseableMeshComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "ReferenceSkeleton.h"
-#include "UObject/ConstructorHelpers.h"
 
 // ============================================================
 // POSEABLE MESH COMPONENT
@@ -74,17 +71,6 @@ ARatRigActor::ARatRigActor()
         ECollisionEnabled::NoCollision
     );
 
-    // Default marker sphere.
-    static ConstructorHelpers::FObjectFinder<UStaticMesh>
-        SphereAsset(
-            TEXT("/Engine/BasicShapes/Sphere.Sphere")
-        );
-
-    if (SphereAsset.Succeeded())
-    {
-        MarkerSphereMesh = SphereAsset.Object;
-    }
-
     const TCHAR* Defaults[] =
     {
         TEXT("Hip_L"),
@@ -129,6 +115,15 @@ void ARatRigActor::Tick(float DeltaSeconds)
     {
         EvaluatePose(DeltaSeconds);
     }
+}
+
+// ============================================================
+// BONES
+// ============================================================
+
+bool ARatRigActor::HasBone(FName BoneName) const
+{
+    return !BoneName.IsNone() && BoneNames.Contains(BoneName);
 }
 
 // ============================================================
@@ -204,13 +199,14 @@ bool ARatRigActor::RebuildRig()
     DirectBoneEvents.Empty();
 
     Names.Empty();
+    BoneNames.Empty();
     Parents.Empty();
     RestLocal.Empty();
     RestComponent.Empty();
 
     USkeletalMesh* Asset = RatAsset;
 
-    if (!Asset)
+    if (!Asset && IsValid(RatMesh))
     {
         Asset = Cast<USkeletalMesh>(
             RatMesh->GetSkinnedAsset()
@@ -227,7 +223,7 @@ bool ARatRigActor::RebuildRig()
 
     RatAsset = Asset;
 
-    if (RatMesh->GetSkinnedAsset() != Asset)
+    if (IsValid(RatMesh) && RatMesh->GetSkinnedAsset() != Asset)
     {
         RatMesh->SetSkinnedAssetAndUpdate(Asset, true);
     }
@@ -246,6 +242,7 @@ bool ARatRigActor::RebuildRig()
 
     Parents.SetNum(Count);
     Names.SetNum(Count);
+    BoneNames.SetNum(Count);
     RestComponent.SetNum(Count);
 
     WorkingComponent.SetNum(Count);
@@ -254,6 +251,7 @@ bool ARatRigActor::RebuildRig()
     for (int32 I = 0; I < Count; ++I)
     {
         Names[I] = Ref.GetBoneName(I);
+        BoneNames[I] = Names[I];
         Parents[I] = Ref.GetParentIndex(I);
 
         RestComponent[I] =
@@ -322,226 +320,7 @@ bool ARatRigActor::RebuildRig()
 
     EvaluatePose(0.f);
 
-    // Build the AMBER marker layer after the rig is ready.
-    BuildMarkers();
-
     return true;
-}
-
-// ============================================================
-// AMBER MARKERS: BUILD
-// ============================================================
-
-bool ARatRigActor::BuildMarkers()
-{
-    // Remove previous generated marker components.
-    for (UStaticMeshComponent* Marker : MarkerComponents)
-    {
-        if (IsValid(Marker))
-        {
-            Marker->DestroyComponent();
-        }
-    }
-
-    MarkerComponents.Empty();
-    BuiltMarkerIds.Empty();
-    BuiltMarkerBones.Empty();
-
-    if (!RatMesh || !MarkerSphereMesh)
-    {
-        UE_LOG(LogTemp, Error,
-            TEXT("AMBER: RatMesh or MarkerSphereMesh is missing."));
-
-        return false;
-    }
-
-    if (MarkerDefinitions.Num() != 33)
-    {
-        UE_LOG(LogTemp, Error,
-            TEXT("AMBER: Expected exactly 33 definitions; found %d."),
-            MarkerDefinitions.Num());
-
-        return false;
-    }
-
-    bool bSuccess = true;
-
-    TSet<FName> UsedIds;
-
-    for (const FRatMarkerDefinition& Definition :
-         MarkerDefinitions)
-    {
-        if (Definition.MarkerId.IsNone())
-        {
-            UE_LOG(LogTemp, Error,
-                TEXT("AMBER: Marker has an empty ID."));
-
-            bSuccess = false;
-            continue;
-        }
-
-        if (UsedIds.Contains(Definition.MarkerId))
-        {
-            UE_LOG(LogTemp, Error,
-                TEXT("AMBER: Duplicate marker ID: %s"),
-                *Definition.MarkerId.ToString());
-
-            bSuccess = false;
-            continue;
-        }
-
-        UsedIds.Add(Definition.MarkerId);
-
-        if (Definition.BoneName.IsNone())
-        {
-            UE_LOG(LogTemp, Error,
-                TEXT("AMBER: Marker %s has no bone assignment."),
-                *Definition.MarkerId.ToString());
-
-            bSuccess = false;
-            continue;
-        }
-
-        const int32 BoneIndex =
-            RatMesh->GetBoneIndex(Definition.BoneName);
-
-        if (BoneIndex == INDEX_NONE)
-        {
-            UE_LOG(LogTemp, Error,
-                TEXT("AMBER: Bone %s not found for marker %s."),
-                *Definition.BoneName.ToString(),
-                *Definition.MarkerId.ToString());
-
-            bSuccess = false;
-            continue;
-        }
-
-        if (Definition.Radius <= 0.f)
-        {
-            UE_LOG(LogTemp, Error,
-                TEXT("AMBER: Invalid radius for marker %s."),
-                *Definition.MarkerId.ToString());
-
-            bSuccess = false;
-            continue;
-        }
-
-        UStaticMeshComponent* Marker =
-            NewObject<UStaticMeshComponent>(
-                this,
-                NAME_None,
-                RF_Transient
-            );
-
-        if (!Marker)
-        {
-            bSuccess = false;
-            continue;
-        }
-
-        Marker->SetStaticMesh(MarkerSphereMesh);
-
-        if (MarkerMaterial)
-        {
-            Marker->SetMaterial(0, MarkerMaterial);
-        }
-        else
-        {
-            UE_LOG(LogTemp, Warning,
-                TEXT("AMBER: MarkerMaterial is not assigned. "
-                     "Assign a green material to display green markers."));
-        }
-
-        Marker->SetCollisionEnabled(
-            ECollisionEnabled::NoCollision
-        );
-
-        Marker->SetGenerateOverlapEvents(false);
-        Marker->SetMobility(EComponentMobility::Movable);
-
-        // Attach the sphere to the actual skeletal bone.
-        Marker->SetupAttachment(
-            RatMesh,
-            Definition.BoneName
-        );
-
-        Marker->SetRelativeTransform(
-            Definition.LocalTransform
-        );
-
-        // Unreal's basic sphere has an approximate 50-unit radius.
-        const float Scale =
-            Definition.Radius / 50.f;
-
-        Marker->SetRelativeScale3D(
-            FVector(Scale)
-        );
-
-        AddInstanceComponent(Marker);
-        Marker->RegisterComponent();
-
-        MarkerComponents.Add(Marker);
-        BuiltMarkerIds.Add(Definition.MarkerId);
-        BuiltMarkerBones.Add(Definition.BoneName);
-    }
-
-    const bool bComplete =
-        bSuccess &&
-        MarkerComponents.Num() == 33 &&
-        BuiltMarkerIds.Num() == 33 &&
-        BuiltMarkerBones.Num() == 33;
-
-    UE_LOG(LogTemp, Log,
-        TEXT("AMBER: Created %d of 33 markers. Complete=%s"),
-        MarkerComponents.Num(),
-        bComplete ? TEXT("true") : TEXT("false"));
-
-    return bComplete;
-}
-
-// ============================================================
-// AMBER MARKERS: EXPORT
-// ============================================================
-
-void ARatRigActor::GetMarkerSamples(
-    TArray<FRatMarkerSample>& OutMarkers) const
-{
-    OutMarkers.Empty();
-
-    const int32 Count = MarkerComponents.Num();
-
-    for (int32 I = 0; I < Count; ++I)
-    {
-        const UStaticMeshComponent* Marker =
-            MarkerComponents[I];
-
-        if (!IsValid(Marker) ||
-            !BuiltMarkerIds.IsValidIndex(I) ||
-            !BuiltMarkerBones.IsValidIndex(I))
-        {
-            continue;
-        }
-
-        FRatMarkerSample Sample;
-
-        Sample.MarkerId = BuiltMarkerIds[I];
-        Sample.BoneName = BuiltMarkerBones[I];
-
-        Sample.WorldTransform =
-            Marker->GetComponentTransform();
-
-        Sample.ActorRelativeTransform =
-            Sample.WorldTransform.GetRelativeTransform(
-                GetActorTransform()
-            );
-
-        OutMarkers.Add(Sample);
-    }
-}
-
-int32 ARatRigActor::GetMarkerCount() const
-{
-    return MarkerComponents.Num();
 }
 
 // ============================================================
