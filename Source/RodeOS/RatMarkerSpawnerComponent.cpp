@@ -13,6 +13,27 @@
 URatMarkerSpawnerComponent::URatMarkerSpawnerComponent()
 {
     PrimaryComponentTick.bCanEverTick = false;
+    EnsureDefaultMarkerSpecs();
+}
+
+void URatMarkerSpawnerComponent::EnsureDefaultMarkerSpecs()
+{
+    if (MarkerSpecs.Num() == NumMarkers)
+    {
+        return;
+    }
+
+    if (MarkerSpecs.Num() == 0)
+    {
+        MarkerSpecs.SetNum(NumMarkers);
+        for (int32 i = 0; i < NumMarkers; ++i)
+        {
+            MarkerSpecs[i].MarkerId = FName(*FString::Printf(TEXT("marker_%02d"), i));
+            MarkerSpecs[i].BoneName = NAME_None;
+            MarkerSpecs[i].LocalLocation = FVector::ZeroVector;
+            MarkerSpecs[i].LocalRotation = FRotator::ZeroRotator;
+        }
+    }
 }
 
 UPoseableMeshComponent* URatMarkerSpawnerComponent::ResolveRatMesh() const
@@ -119,6 +140,7 @@ bool URatMarkerSpawnerComponent::ApplySingleMarkerState(
 bool URatMarkerSpawnerComponent::SpawnAndAttachMarkers()
 {
     ClearSpawnedMarkers();
+    EnsureDefaultMarkerSpecs();
 
     AActor* Owner = GetOwner();
     UWorld* World = IsValid(Owner) ? Owner->GetWorld() : nullptr;
@@ -130,9 +152,9 @@ bool URatMarkerSpawnerComponent::SpawnAndAttachMarkers()
         return false;
     }
 
-    if (MarkerSpecs.Num() != 33)
+    if (MarkerSpecs.Num() != NumMarkers)
     {
-        UE_LOG(LogTemp, Warning, TEXT("RatMarkerSpawnerComponent: Expected 33 MarkerSpecs, got %d."), MarkerSpecs.Num());
+        UE_LOG(LogTemp, Warning, TEXT("RatMarkerSpawnerComponent: Expected %d MarkerSpecs, got %d."), NumMarkers, MarkerSpecs.Num());
         return false;
     }
 
@@ -140,12 +162,12 @@ bool URatMarkerSpawnerComponent::SpawnAndAttachMarkers()
     Params.Owner = Owner;
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-    SpawnedMarkers.Reserve(33);
-    AttachedBones.Init(NAME_None, 33);
+    SpawnedMarkers.Reserve(NumMarkers);
+    AttachedBones.Init(NAME_None, NumMarkers);
 
     bool bAllOk = true;
 
-    for (int32 i = 0; i < 33; ++i)
+    for (int32 i = 0; i < NumMarkers; ++i)
     {
         const FRatMarkerSpec& Spec = MarkerSpecs[i];
 
@@ -165,7 +187,7 @@ bool URatMarkerSpawnerComponent::SpawnAndAttachMarkers()
         }
     }
 
-    return bAllOk && SpawnedMarkers.Num() == 33;
+    return bAllOk && SpawnedMarkers.Num() == NumMarkers;
 }
 
 bool URatMarkerSpawnerComponent::AttachMarkerToBone(
@@ -219,20 +241,20 @@ bool URatMarkerSpawnerComponent::ApplyAllMarkerTransforms(
 {
     UPoseableMeshComponent* Mesh = ResolveRatMesh();
 
-    if (All33Transforms.Num() != 33 ||
-        MarkerSpecs.Num() != 33 ||
-        SpawnedMarkers.Num() != 33 ||
-        AttachedBones.Num() != 33)
+    if (All33Transforms.Num() != NumMarkers ||
+        MarkerSpecs.Num() != NumMarkers ||
+        SpawnedMarkers.Num() != NumMarkers ||
+        AttachedBones.Num() != NumMarkers)
     {
         UE_LOG(LogTemp, Warning,
-            TEXT("RatMarkerSpawnerComponent: ApplyAllMarkerTransforms requires 33 entries (input=%d, specs=%d, spawned=%d)."),
-            All33Transforms.Num(), MarkerSpecs.Num(), SpawnedMarkers.Num());
+            TEXT("RatMarkerSpawnerComponent: ApplyAllMarkerTransforms requires %d entries (input=%d, specs=%d, spawned=%d)."),
+            NumMarkers, All33Transforms.Num(), MarkerSpecs.Num(), SpawnedMarkers.Num());
         return false;
     }
 
     bool bAllOk = true;
 
-    for (int32 i = 0; i < 33; ++i)
+    for (int32 i = 0; i < NumMarkers; ++i)
     {
         const FRatMarkerTransformInput& Input = All33Transforms[i];
         if (!ApplySingleMarkerState(i, Input.BoneName, Input.LocalLocation, Input.LocalRotation, Mesh))
@@ -320,21 +342,21 @@ FString URatMarkerSpawnerComponent::BuildConfigurationReportJson(
 
 bool URatMarkerSpawnerComponent::SendConfigurationReport(int32 Iteration)
 {
-    if (MarkerSpecs.Num() != 33 ||
-        SpawnedMarkers.Num() != 33 ||
-        AttachedBones.Num() != 33)
+    if (MarkerSpecs.Num() != NumMarkers ||
+        SpawnedMarkers.Num() != NumMarkers ||
+        AttachedBones.Num() != NumMarkers)
     {
         UE_LOG(LogTemp, Warning,
-            TEXT("RatMarkerSpawnerComponent: SendConfigurationReport requires 33 markers (specs=%d, spawned=%d)."),
-            MarkerSpecs.Num(), SpawnedMarkers.Num());
+            TEXT("RatMarkerSpawnerComponent: SendConfigurationReport requires %d markers (specs=%d, spawned=%d)."),
+            NumMarkers, MarkerSpecs.Num(), SpawnedMarkers.Num());
         return false;
     }
 
     FRatMarkerConfigReport Report;
     Report.Iteration = Iteration;
-    Report.Markers.Reserve(33);
+    Report.Markers.Reserve(NumMarkers);
 
-    for (int32 i = 0; i < 33; ++i)
+    for (int32 i = 0; i < NumMarkers; ++i)
     {
         const FRatMarkerSpec& Spec = MarkerSpecs[i];
         const AActor* Marker = SpawnedMarkers[i];

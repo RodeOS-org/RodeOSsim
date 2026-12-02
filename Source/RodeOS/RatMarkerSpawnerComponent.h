@@ -89,6 +89,8 @@ class URatMarkerSpawnerComponent : public UActorComponent
     GENERATED_BODY()
 
 public:
+    static constexpr int32 NumMarkers = 33;
+
     URatMarkerSpawnerComponent();
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Markers")
@@ -98,7 +100,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Markers")
     TObjectPtr<UPoseableMeshComponent> TargetMesh = nullptr;
 
-    // Populate with 33 entries.
+    // Auto-initialized to 33 default entries when empty if SpawnAndAttachMarkers() is called.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Markers")
     TArray<FRatMarkerSpec> MarkerSpecs;
 
@@ -119,6 +121,9 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Markers")
     UPoseableMeshComponent* ResolveRatMesh() const;
+
+    UFUNCTION(BlueprintCallable, Category = "Markers")
+    void EnsureDefaultMarkerSpecs();
 
     UFUNCTION(BlueprintCallable, Category = "Markers")
     bool SpawnAndAttachMarkers();
