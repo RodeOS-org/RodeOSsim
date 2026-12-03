@@ -14,6 +14,7 @@ public class RodeOS : ModuleRules
                 "Engine",
                 "InputCore",
                 "HTTP",
+                "WebSockets",
                 "Json",
                 "JsonUtilities"
             }
