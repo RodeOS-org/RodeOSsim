@@ -37,6 +37,10 @@
 		{
 			"Name": "AllToolsets",
 			"Enabled": false
+		},
+		{
+			"Name": "JsonBlueprintUtilities",
+			"Enabled": true
 		}
 	]
 }
